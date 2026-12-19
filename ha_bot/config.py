@@ -27,6 +27,8 @@ class Config:
     llm_model: str
     allowed_staff_ids: frozenset[str]
     ai_card_enabled: bool = True
+    ai_card_template_id: str = ""
+    ai_card_content_key: str = ""
 
     @property
     def mcp_url(self) -> str:
@@ -77,4 +79,6 @@ def load_config(env_path: Path | None = None) -> Config:
         llm_model=values["LLM_MODEL"],
         allowed_staff_ids=frozenset(allowed_staff_ids),
         ai_card_enabled=parse_bool(os.environ.get("AI_CARD_ENABLED", ""), True),
+        ai_card_template_id=os.environ.get("AI_CARD_TEMPLATE_ID", "").strip(),
+        ai_card_content_key=os.environ.get("AI_CARD_CONTENT_KEY", "").strip(),
     )

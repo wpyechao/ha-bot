@@ -7,7 +7,12 @@ import dingtalk_stream
 import requests
 
 from .agent import HomeAssistantAgent
-from .cards import AICardReply, NullReplyUI
+from .cards import (
+    DEFAULT_CARD_CONTENT_KEY,
+    DEFAULT_CARD_TEMPLATE_ID,
+    AICardReply,
+    NullReplyUI,
+)
 from .config import Config
 from .policy import HELP_TEXT
 
@@ -77,7 +82,8 @@ class HomeAssistantBot(dingtalk_stream.ChatbotHandler):
         card = AICardReply(
             self,
             incoming_message,
-            title="HA 管家",
+            template_id=self.config.ai_card_template_id or DEFAULT_CARD_TEMPLATE_ID,
+            content_key=self.config.ai_card_content_key or DEFAULT_CARD_CONTENT_KEY,
             logger=self.logger,
         )
         if card.start():

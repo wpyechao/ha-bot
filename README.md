@@ -6,7 +6,7 @@
 
 ```text
 钉钉单聊 -> 钉钉 Stream 长连接 -> ECS 上的 bot.py
-                                    ├─ 钉钉 AI Markdown 卡片（状态 + 流式回复）
+                                    ├─ 钉钉精简 AI 卡片（纯正文状态 + 流式回复）
                                     ├─ LLM tool calling（SSE 流式）
                                     └─ MCP SSE /mcp_server/sse -> Home Assistant
 ```
@@ -14,8 +14,9 @@
 ## 特性
 
 - 钉钉 Stream 长连接收消息，不需要公网回调地址
-- 钉钉 AI Markdown 卡片：先显示处理中，再更新“正在查状态 / 正在调空调温度”等工具步骤，最终回答流式输出
+- 精简流式 AI 卡片：默认只展示正文，无标题和点赞；先显示“正在处理…”，再更新“正在查状态 / 正在调空调温度”等工具步骤，最终回答流式输出
 - 卡片创建失败时自动降级为普通文本回复，也可以设置 `AI_CARD_ENABLED=false` 整体关闭卡片
+- 默认使用钉钉公开流式模板 `8aebdfb9-28f4-4a98-98f5-396c3dde41a0.schema`（正文变量 `content`），也支持通过配置换成自建 AI 卡片模板
 - 通过 HA MCP 工具控制设备，不在代码里硬编码实体清单
 - 只放行 23 个查询/控制类 MCP 工具，配置、重启、自动化编辑、日志等管理工具在客户端强制拦截
 - `homeassistant__call_action` 只允许家电控制域和服务，并拒绝模板参数
@@ -33,18 +34,24 @@ ha_bot/
   policy.py               MCP 工具白名单、action 安全校验、提示词和工具描述
   mcp_client.py           Home Assistant MCP SSE 会话、工具列表和调用结果转换
   llm.py                  OpenAI 兼容接口，流式解析回答与 tool_calls 增量
-  cards.py                钉钉 AI Markdown 卡片适配、节流流式更新和失败降级标记
+  cards.py                精简 AI 卡片 REST 适配、节流流式更新和失败降级标记
   agent.py                会话上下文、工具循环、工具状态文案和 --check 自检逻辑
   dingtalk.py             钉钉消息接入、白名单、去重、会话锁、本地命令和回复兜底
   main.py                 初始化日志、组装依赖和启动 Stream 客户端
 ```
+
+## 卡片样式
+
+默认使用钉钉公开的精简流式 AI 卡片模板，只绑定正文变量 `content`，没有标题、点赞/点踩等附加区域；创建并投递卡片后，通过 `/v1.0/card/streaming` 持续更新正文，最后用 `isFinalize=true` 收尾。
+
+想换成自建样式：在[钉钉卡片平台](https://open-dev.dingtalk.com/fe/card)新建“消息卡片”，卡片场景选“AI 卡片”，在输入中和完成状态放入流式 Markdown 组件并绑定正文变量；发布后把模板 ID 和变量名分别填入 `AI_CARD_TEMPLATE_ID`、`AI_CARD_CONTENT_KEY`。
 
 ## 使用前准备
 
 1. 在 Home Assistant 中启用 **Model Context Protocol Server** 集成，确认 `http://<HA 地址>:8123/mcp_server/sse` 可达。
 2. 在 HA 中创建长期访问令牌。
 3. 在[钉钉开发者后台](https://open.dingtalk.com)创建企业内部应用，添加机器人能力，消息接收模式选择 **Stream 模式**，发布版本并把可用范围包含自己。
-4. 在钉钉开发者后台确认应用已开通 AI 交互卡片 / AI Markdown 卡片相关权限；未开通时机器人仍会退回普通文本回复。
+4. 在钉钉开发者后台确认应用已开通 `Card.Instance.Write` 和 `Card.Streaming.Write` 权限；未开通时机器人仍会退回普通文本回复。
 5. 准备一个支持流式输出和 tool calling 的 OpenAI 兼容 Chat Completions 接口。
 
 当前代码依赖 Python 3.10 及以上版本。
@@ -71,7 +78,9 @@ ha_bot/
 | `LLM_API_KEY` | 大模型 API Key |
 | `LLM_MODEL` | 模型名，例如 `deepseek-v4.1-flash` |
 | `ALLOWED_STAFF_IDS` | 允许使用的钉钉 staffId，多个用英文逗号分隔；留空表示暂不限制 |
-| `AI_CARD_ENABLED` | 是否启用钉钉 AI Markdown 卡片流式回复，默认 `true`；填 `false` 退回普通文本 |
+| `AI_CARD_ENABLED` | 是否启用钉钉 AI 卡片流式回复，默认 `true`；填 `false` 退回普通文本 |
+| `AI_CARD_TEMPLATE_ID` | 可选，自建 AI 卡片模板 ID；留空使用默认公开精简流式模板 `8aebdfb9-28f4-4a98-98f5-396c3dde41a0.schema` |
+| `AI_CARD_CONTENT_KEY` | 可选，模板里流式正文变量名；留空使用默认 `content` |
 
 第一次使用时，可以先发 `我是谁` 给机器人获取自己的 staffId，再写入 `ALLOWED_STAFF_IDS` 并重启服务。
 
