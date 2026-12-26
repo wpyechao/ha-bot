@@ -63,7 +63,9 @@
 - 每个会话只保留最近 10 条消息（5 轮）纯文本历史，每条截断到 300 字；MCP 工具结果不进历史。
 - 每条消息最多 8 轮带工具的 LLM 工具循环、6 次工具调用，单次工具结果最多 8,000 字；轮次用尽但执行过工具时，再补一次不带工具的总结调用（禁止再调工具），保证动作成功也能回话。
 - 兜底文案（“脑子卡了一下…”“这一步有点绕…”）不写进历史，避免污染下一轮；历史只记正常对话。
-- 当前模型 `deepseek-v4.1-flash`（OpenCode 兼容接口）；提示词已明确：查设备先用 `GetLiveContext` 带 area/domain 直接拿 entity_id，别用 `search__search` 搜组合词，控制多个动作同一轮发完。
+- 当前模型 `glm-5.3-flash`（OpenCode Go 兼容接口）；提示词已明确：查设备先用 `GetLiveContext` 带 area/domain 直接拿 entity_id，别用 `search__search` 搜组合词，控制多个动作同一轮发完。
+- 思考档位：`llm.py` 带工具调用时固定 `reasoning_effort=low`。`glm-5.3-flash` 支持 low/high/max，实测 low 每轮 ~1.1~1.3s、reasoning_tokens=0，不传或 none 没更快；别升 high/max，纯加延迟和额度消耗。
+- 2026-12-26 从 `deepseek-v4.1-flash` 切到 `glm-5.3-flash`：同为 0.15/0.50 美元每百万 token，单轮实测 2.3~3.7s → 1.1~1.3s；`deepseek-v4.1-flash` 仍是回退选项（Go 额度 100 最宽）。
 - 不要无上限扩历史或把完整工具结果塞回上下文；要加记忆就显式设计容量和截断。
 - 日志里的 `usage={'prompt': ..., 'completion': ...}` 用来核对 token；排查“变慢”先看日志里的轮数、工具次数和耗时，别靠猜。
 

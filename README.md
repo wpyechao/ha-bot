@@ -74,7 +74,7 @@ ha_bot/
 | `HA_TOKEN` | HA 长期访问令牌 |
 | `LLM_BASE_URL` | OpenAI 兼容接口的基础地址，需包含版本路径 |
 | `LLM_API_KEY` | 大模型 API Key |
-| `LLM_MODEL` | 模型名，例如 `deepseek-v4.1-flash` |
+| `LLM_MODEL` | 模型名，例如 `glm-5.3-flash` |
 | `WEIXIN_STATE_DIR` | 可选，个人微信账号状态目录，默认 `state/weixin` |
 
 `.env` 已加入 `.gitignore`，不要提交到 Git。ECS 上的 `.env` 建议设置为 `chmod 600`。个人微信账号凭据保存在 `WEIXIN_STATE_DIR` 下（默认 `state/weixin/`，目录权限 700、账号文件权限 600），同样已被 `.gitignore` 忽略，严禁提交。
