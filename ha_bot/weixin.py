@@ -40,6 +40,53 @@ RETRY_DELAY_SECONDS = 2
 BACKOFF_DELAY_SECONDS = 30
 TYPING_KEEPALIVE_SECONDS = 5
 SCAN_INTERVAL_SECONDS = 10
+ACK_DELAY_SECONDS = 3.0
+COMPLEX_ACK_DELAY_SECONDS = 0.8
+ACK_PHRASES = (
+    "我看下，稍等",
+    "稍等，我瞅一眼",
+    "我瞧瞧，马上",
+    "等下，我看看",
+    "我瞅一眼，稍等哈",
+    "稍等，我在弄",
+)
+
+
+def _is_complex_request(text):
+    body = str(text or "")
+    if any(word in body for word in ("然后", "再帮", "同时", "并且", "顺便", "接着")):
+        return True
+    device_words = (
+        "空调",
+        "循环扇",
+        "风扇",
+        "窗帘",
+        "灯",
+        "电视",
+        "音箱",
+        "扫地机",
+        "插座",
+        "场景",
+        "脚本",
+    )
+    if sum(1 for word in device_words if word in body) >= 2:
+        return True
+    action_words = (
+        "打开",
+        "关闭",
+        "开一下",
+        "关一下",
+        "调到",
+        "设到",
+        "切换",
+        "启动",
+        "停止",
+        "模式",
+        "档位",
+        "摇头",
+        "摆风",
+    )
+    return sum(1 for word in action_words if word in body) >= 3
 
 
 def clip_reply(text):
@@ -485,6 +532,7 @@ class WeixinAccountWorker:
         self.label = safe_account_id(account.account_id)
         self._seen_order = deque()
         self._seen_set = set()
+        self._last_ack = ""
 
     def is_duplicate(self, message_id):
         if not message_id:
@@ -721,6 +769,39 @@ class WeixinAccountWorker:
                     await asyncio.sleep(1)
         return False
 
+    async def _send_ack_after(self, delay, user_id, context_token, stop_ack):
+        try:
+            await asyncio.wait_for(stop_ack.wait(), timeout=delay)
+            return
+        except asyncio.TimeoutError:
+            pass
+        if stop_ack.is_set():
+            return
+        choices = [item for item in ACK_PHRASES if item != self._last_ack]
+        phrase = random.choice(choices or list(ACK_PHRASES))
+        self._last_ack = phrase
+        try:
+            await asyncio.to_thread(
+                self.client.send_message,
+                user_id,
+                context_token,
+                phrase,
+                (5, 8),
+            )
+            self.logger.info(
+                "weixin ack sent account=%s text=%s",
+                self.label,
+                phrase,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            self.logger.warning(
+                "weixin ack failed account=%s error=%s",
+                self.label,
+                type(exc).__name__,
+            )
+
     async def handle_message(self, message):
         if message.get("group_id"):
             self.logger.info(
@@ -787,6 +868,20 @@ class WeixinAccountWorker:
         typing_task = asyncio.create_task(
             self._send_typing(user_id, context_token, stop_typing)
         )
+        stop_ack = asyncio.Event()
+        ack_delay = (
+            COMPLEX_ACK_DELAY_SECONDS
+            if _is_complex_request(stripped)
+            else ACK_DELAY_SECONDS
+        )
+        ack_task = asyncio.create_task(
+            self._send_ack_after(
+                ack_delay,
+                user_id,
+                context_token,
+                stop_ack,
+            )
+        )
         try:
             reply = await self.agent.handle_message(
                 conversation_id,
@@ -801,6 +896,7 @@ class WeixinAccountWorker:
             reply = "哎，出错了：" + str(exc)[:250]
         finally:
             stop_typing.set()
+            stop_ack.set()
             try:
                 await asyncio.wait_for(
                     asyncio.shield(typing_task),
@@ -808,6 +904,15 @@ class WeixinAccountWorker:
                 )
             except (asyncio.TimeoutError, asyncio.CancelledError):
                 typing_task.cancel()
+            except Exception:
+                pass
+            try:
+                await asyncio.wait_for(
+                    asyncio.shield(ack_task),
+                    timeout=5,
+                )
+            except (asyncio.TimeoutError, asyncio.CancelledError):
+                ack_task.cancel()
             except Exception:
                 pass
         reply = clip_reply(reply)

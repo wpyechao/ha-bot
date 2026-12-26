@@ -25,7 +25,16 @@ LISTABLE_DOMAINS = set(CORE_LIST_DOMAINS) | {
     "input_boolean",
     "humidifier",
     "water_heater",
+    "lock",
 }
+STATUS_LIST_DOMAINS = {
+    "sensor",
+    "binary_sensor",
+    "event",
+    "select",
+    "number",
+}
+QUERY_LISTABLE_DOMAINS = LISTABLE_DOMAINS | STATUS_LIST_DOMAINS
 ONOFF_DOMAINS = {
     "climate",
     "light",
@@ -56,6 +65,23 @@ DOMAIN_SYNONYMS = {
     "场景": "scene",
     "插座": "switch",
     "开关": "switch",
+    "门锁": "lock",
+}
+AREA_ALIASES = {
+    "主卧": ("主卧", "卧室", "主人房"),
+    "客厅": ("客厅", "大厅", "起居室"),
+    "书房": ("书房",),
+    "厨房": ("厨房",),
+    "卫生间": ("卫生间", "厕所", "洗手间", "浴室"),
+}
+CATEGORY_ALIASES = {
+    "ac": ("空调", "冷气", "暖气"),
+    "fan": ("风扇", "循环扇", "电扇", "扇"),
+    "curtain": ("窗帘", "纱帘", "布帘", "帘子"),
+    "light": ("灯", "灯光", "照明"),
+    "tv": ("电视", "音箱", "音响"),
+    "vacuum": ("扫地机", "扫地机器人", "扫地"),
+    "lock": ("门锁",),
 }
 DOMAIN_ORDER = {
     d: i
@@ -82,14 +108,14 @@ TOOL_SPECS = [
         "type": "function",
         "function": {
             "name": "list_devices",
-            "description": "列出家里可控设备：真实 entity_id、名称、区域、当前状态、合法模式/能力枚举。不知道设备 id、区域或支持哪些模式时先调它。不传参数只列常用设备；查开关类配件请带 area/query/domain。",
+            "description": "列出家里设备：真实 entity_id、名称、区域、当前状态、合法模式/能力枚举。不传参数只列常用可控设备；按口语关键词查设备或状态传感器（门锁、温度、电量等）请带 query，查开关类配件请带 area/query/domain。",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "area": {"type": "string", "description": "按区域过滤，如 客厅、主卧、厨房"},
                     "domain": {
                         "type": "string",
-                        "description": "按设备域过滤：climate/light/cover/fan/media_player/vacuum/switch/script/scene/input_boolean/humidifier/water_heater",
+                        "description": "按设备域过滤：climate/light/cover/fan/media_player/vacuum/switch/script/scene/input_boolean/humidifier/water_heater/sensor/binary_sensor/event/select/number",
                     },
                     "query": {"type": "string", "description": "口语关键词，如 空调、循环扇、电视、换气"},
                 },
@@ -100,7 +126,7 @@ TOOL_SPECS = [
         "type": "function",
         "function": {
             "name": "get_state",
-            "description": "查设备实时状态与详细属性（温度、模式、档位、摇头、亮度、位置、音量、电量、上次记忆偏好等）。name 可填口语名（如 客厅空调、循环扇），也可用 entity_id/area/domain。",
+            "description": "查设备实时状态与详细属性，支持所有 HA 域（含 sensor/event：门锁状态、温度、电量、事件等；也含温度、模式、档位、摇头、亮度、位置、音量、上次记忆偏好）。name 可填口语名（如 客厅空调、循环扇、门锁），也可用 entity_id/area/domain。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -116,17 +142,18 @@ TOOL_SPECS = [
         "type": "function",
         "function": {
             "name": "set_climate",
-            "description": "设置空调/循环扇等 climate 设备：模式、档位、摇头、温度可一次传多个字段，只传要改的。枚举值必须从 list_devices/get_state 返回里选。会回读真实状态确认；切模式导致设备重置档位/摇头时，会自动按原值或你传入的值补设。",
+            "description": "设置空调/循环扇等 climate 设备：模式、档位、摇头、温度可一次传多个字段，只传要改的。entity_id 或 name/area 二选一；明确设备时直接传 name/area，不用先 list_devices。枚举值可传常用口语/英文，工具会按设备真实能力校验。会回读真实状态确认；切模式导致设备重置档位/摇头时，会先切模式再补设用户要的档位/摇头。",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "entity_id": {"type": "string", "description": "climate 实体 id，如 climate.ke_ting_kong_diao_g"},
+                    "entity_id": {"type": "string", "description": "已知 climate 实体 id；不知道就传 name/area"},
+                    "name": {"type": "string", "description": "口语名，如 客厅空调、卧室空调、循环扇"},
+                    "area": {"type": "string", "description": "区域，如 客厅、卧室（可映射到主卧）"},
                     "hvac_mode": {"type": "string", "description": "目标模式，必须在设备 hvac_modes 里，如 heat/cool/off"},
                     "fan_mode": {"type": "string", "description": "档位，必须在设备 fan_modes 里，如 low/medium/high"},
                     "swing_mode": {"type": "string", "description": "摇头，必须在设备 swing_modes 里，如 off/vertical/horizontal/both 或设备自定义值"},
                     "temperature": {"type": "number", "description": "目标温度（°C），在设备 min_temp~max_temp 范围内"},
                 },
-                "required": ["entity_id"],
             },
         },
     },
@@ -134,7 +161,7 @@ TOOL_SPECS = [
         "type": "function",
         "function": {
             "name": "turn_on_off",
-            "description": "开关设备（空调、灯、开关、风扇、插座、电视等）。可用 entity_id，或用 name+area 让工具解析。会回读真实状态确认；匹配多台会返回 ASK 让你反问。",
+            "description": "开关设备（空调、灯、开关、风扇、插座、电视等）。明确要开关时直接传 name/area 或 entity_id 调用，不用先 get_state；工具会解析并回读确认。匹配多台会返回 ASK 让你反问。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -152,15 +179,17 @@ TOOL_SPECS = [
         "type": "function",
         "function": {
             "name": "control_device",
-            "description": "控制非 climate 的其他设备能力：灯亮度/颜色(light.turn_on，data 如 {\"brightness_pct\":50})、窗帘(cover.open_cover/close_cover/set_cover_position，data 如 {\"position\":50})、风扇(fan.set_percentage，data 如 {\"percentage\":50})、电视音箱(media_player.media_play/media_pause/media_next_track/volume_set，data 如 {\"volume_level\":0.5})、扫地机(vacuum.start/return_to_base)、脚本/场景(script.turn_on/scene.turn_on)。action 必须在白名单内；data 只放该服务参数。",
+            "description": "控制非 climate 的其他设备能力：灯亮度/颜色(light.turn_on，data 如 {\"brightness_pct\":50})、窗帘(cover.open_cover/close_cover/set_cover_position，data 如 {\"position\":50})、风扇(fan.set_percentage，data 如 {\"percentage\":50})、电视音箱(media_player.media_play/media_pause/media_next_track/volume_set，data 如 {\"volume_level\":0.5})、扫地机(vacuum.start/return_to_base)、脚本/场景(script.turn_on/scene.turn_on)。entity_id 或 name/area 二选一；不确定 entity_id 直接传 name/area 让工具解析。action 必须在白名单内；data 只放该服务参数。",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "action": {"type": "string", "description": "domain.service，如 light.turn_on、cover.set_cover_position"},
-                    "entity_id": {"type": "string", "description": "目标实体 id"},
+                    "entity_id": {"type": "string", "description": "已知目标实体 id；不知道就传 name/area"},
+                    "name": {"type": "string", "description": "口语名，如 客厅布帘、客厅灯"},
+                    "area": {"type": "string", "description": "区域，如 客厅、书房"},
                     "data": {"type": "object", "description": "服务参数对象，如 {\"brightness_pct\": 50} 或 {\"position\": 50}"},
                 },
-                "required": ["action", "entity_id"],
+                "required": ["action"],
             },
         },
     },
@@ -179,6 +208,73 @@ CONTROL_TOOLS = {"set_climate", "turn_on_off", "control_device"}
 NOISE_ENTITY_MARKERS = ("_segment_", "_indicator_light")
 NOISE_NAME_MARKERS = ("segment", "指示灯")
 NOISE_QUERY_MARKERS = ("segment", "分段", "指示灯")
+STATUS_NAME_HINTS = ("工作状态", "状态", "status", "state")
+STATUS_QUERY_WORDS = (
+    "门锁",
+    "锁",
+    "电量",
+    "温度",
+    "湿度",
+    "状态",
+    "传感器",
+    "事件",
+    "开锁",
+    "反锁",
+    "敲门",
+)
+SWING_GROUPS = {
+    "horizontal": ("horizontal", "left_right", "lr", "左右", "左右摆风", "左右扫风", "水平"),
+    "vertical": ("vertical", "up_down", "ud", "上下", "上下摆风", "上下扫风", "垂直"),
+    "both": (
+        "both",
+        "full_swing",
+        "full",
+        "all",
+        "上下左右",
+        "全摆",
+        "全向",
+        "垂直和水平",
+    ),
+}
+SWING_PREFERENCE = {
+    "horizontal": ("horizontal", "left_right", "lr"),
+    "vertical": ("vertical", "up_down", "ud"),
+    "both": ("both", "full_swing", "full", "all"),
+}
+LOCK_EXPLICIT_WORDS = (
+    "锁门",
+    "上锁",
+    "开锁",
+    "解锁",
+    "开门",
+    "打开门",
+    "打开门锁",
+    "把门锁打开",
+    "把门锁关上",
+    "把门锁上",
+    "关闭门锁",
+    "门锁打开",
+    "门锁关掉",
+    "关掉门锁",
+    "门锁上",
+    "锁上",
+)
+HVAC_ALIASES = {
+    "cool": ("cool", "制冷", "冷风", "冷气"),
+    "heat": ("heat", "制热", "暖风", "暖气"),
+    "off": ("off", "关", "关闭", "关机"),
+    "auto": ("auto", "自动"),
+    "dry": ("dry", "除湿", "抽湿"),
+    "fan_only": ("fan_only", "送风", "通风"),
+}
+FAN_ALIASES = {
+    "low": ("low", "低", "低档", "低速"),
+    "medium": ("medium", "中", "中档", "中速"),
+    "high": ("high", "高", "高档", "高速"),
+    "auto": ("auto", "自动"),
+    "medium low": ("medium low", "中低", "中低档"),
+    "medium high": ("medium high", "中高", "中高档"),
+}
 
 
 def _clean_opt(value):
@@ -186,6 +282,100 @@ def _clean_opt(value):
         return None
     text = str(value).strip()
     return text or None
+
+
+def _canonical_area(value):
+    text = str(value or "").strip().lower()
+    if not text:
+        return ""
+    for canonical, aliases in AREA_ALIASES.items():
+        if canonical.lower() in text or any(alias in text for alias in aliases):
+            return canonical
+    return text
+
+
+def _query_areas(text):
+    q = str(text or "").strip().lower()
+    if not q:
+        return set()
+    return {
+        canonical
+        for canonical, aliases in AREA_ALIASES.items()
+        if canonical.lower() in q or any(alias in q for alias in aliases)
+    }
+
+
+def _query_categories(text):
+    q = str(text or "").strip().lower()
+    if not q:
+        return set()
+    return {
+        category
+        for category, aliases in CATEGORY_ALIASES.items()
+        if any(alias in q for alias in aliases)
+    }
+
+
+def _query_allows_status(text):
+    q = str(text or "").strip().lower()
+    return any(word in q for word in STATUS_QUERY_WORDS)
+
+
+def _entity_categories(ent):
+    text = (
+        str(ent.get("name") or "") + " " + str(ent.get("entity_id") or "")
+    ).lower()
+    return {
+        category
+        for category, aliases in CATEGORY_ALIASES.items()
+        if any(alias in text for alias in aliases)
+    }
+
+
+def _resolve_swing_mode(requested, modes):
+    requested = str(requested or "").strip().lower()
+    normalized_modes = {str(mode).strip().lower(): str(mode) for mode in modes}
+    if not requested:
+        return None
+    if requested in normalized_modes:
+        return normalized_modes[requested]
+    group = None
+    for name, aliases in SWING_GROUPS.items():
+        if requested in aliases or requested == name:
+            group = name
+            break
+    if group is None:
+        return None
+    for preferred in SWING_PREFERENCE[group]:
+        if preferred in normalized_modes:
+            return normalized_modes[preferred]
+    if "full_swing" in normalized_modes:
+        return normalized_modes["full_swing"]
+    if "both" in normalized_modes:
+        return normalized_modes["both"]
+    return None
+
+
+def _resolve_mode(requested, modes, alias_groups):
+    requested = str(requested or "").strip().lower()
+    normalized_modes = {str(mode).strip().lower(): str(mode) for mode in modes}
+    if not requested:
+        return None
+    if requested in normalized_modes:
+        return normalized_modes[requested]
+    for canonical, aliases in alias_groups.items():
+        if requested in aliases or requested == canonical:
+            if canonical in normalized_modes:
+                return normalized_modes[canonical]
+            for alias in aliases:
+                if alias in normalized_modes:
+                    return normalized_modes[alias]
+    return None
+
+
+def _explicit_lock_command(text):
+    body = str(text or "")
+    return any(word in body for word in LOCK_EXPLICIT_WORDS)
 
 
 def _is_noise_entity(ent):
@@ -262,6 +452,39 @@ def _state_line(ent, include_caps=True):
     elif domain == "vacuum":
         if attrs.get("battery_level") is not None:
             bits.append("电量=%s%%" % attrs.get("battery_level"))
+    elif domain == "sensor":
+        unit = attrs.get("unit_of_measurement")
+        if unit:
+            bits.append("单位=%s" % unit)
+        options = attrs.get("options")
+        if isinstance(options, list) and options:
+            bits.append("可选[" + "/".join(str(x) for x in options) + "]")
+        device_class = attrs.get("device_class")
+        if device_class:
+            bits.append("类型=%s" % device_class)
+    elif domain == "binary_sensor":
+        device_class = attrs.get("device_class")
+        if device_class:
+            bits.append("类型=%s" % device_class)
+    elif domain == "event":
+        event_type = attrs.get("event_type")
+        if event_type:
+            bits.append("事件=%s" % event_type)
+        event_types = attrs.get("event_types")
+        if isinstance(event_types, list) and event_types:
+            bits.append("可触发[" + "/".join(str(x) for x in event_types) + "]")
+    elif domain == "select":
+        options = attrs.get("options")
+        if isinstance(options, list) and options:
+            bits.append("可选[" + "/".join(str(x) for x in options) + "]")
+    elif domain == "number":
+        minimum = attrs.get("min")
+        maximum = attrs.get("max")
+        if minimum is not None and maximum is not None:
+            bits.append("范围%s~%s" % (minimum, maximum))
+        unit = attrs.get("unit_of_measurement")
+        if unit:
+            bits.append("单位=%s" % unit)
     return "，".join(bits)
 
 
@@ -274,13 +497,20 @@ class HomeTools:
         self._by_id = {}
         self._loaded = False
 
+    def clone(self):
+        return HomeTools(
+            self.rest,
+            memory=self.memory,
+            dry_run=self.dry_run,
+        )
+
     def _set_entities(self, entities):
         self._entities = entities
         self._by_id = {ent["entity_id"]: ent for ent in entities}
         self._loaded = True
 
     async def refresh(self):
-        if self.dry_run and self._loaded:
+        if self._loaded:
             return
         entities = await asyncio.to_thread(self.rest.fetch_snapshot)
         self._set_entities(entities)
@@ -305,7 +535,6 @@ class HomeTools:
             return 0
         name = str(ent.get("name") or "").lower()
         entity_id = ent["entity_id"].lower()
-        area = str(ent.get("area") or "").lower()
         if q == entity_id or q == name:
             return 150
         score = 0
@@ -318,10 +547,18 @@ class HomeTools:
         mapped = {d for key, d in DOMAIN_SYNONYMS.items() if key in q}
         if ent["domain"] in mapped:
             score += 35
-        if area and area in q:
-            score += 35
-            remainder = q.replace(area, "", 1).strip()
-            if remainder:
+        q_areas = _query_areas(q)
+        ent_area = _canonical_area(ent.get("area"))
+        q_cats = _query_categories(q)
+        ent_cats = _entity_categories(ent)
+        ac_accessory_conflict = q_cats == {"fan"} and "ac" in ent_cats
+        if ent_area and ent_area in q_areas:
+            score += 40
+            remainder = q
+            for alias in AREA_ALIASES.get(ent_area, ()):
+                remainder = remainder.replace(alias, "", 1)
+            remainder = remainder.strip()
+            if remainder and not ac_accessory_conflict:
                 if remainder in name:
                     score += 45
                 remainder_mapped = {
@@ -329,6 +566,11 @@ class HomeTools:
                 }
                 if ent["domain"] in remainder_mapped:
                     score += 25
+        if q_cats & ent_cats and not ac_accessory_conflict:
+            score += 55
+        status_text = name + " " + entity_id
+        if any(hint in status_text for hint in STATUS_NAME_HINTS):
+            score += 12
         return score
 
     def _match_entities(self, query=None, area=None, domain=None):
@@ -336,27 +578,20 @@ class HomeTools:
         raw_query = str(query or "").strip()
         q_norm = self._normalize_query(raw_query)
         pinned = aliases.get(q_norm) if q_norm else None
-        area_q = str(area or "").strip().lower()
+        area_q = _canonical_area(area)
         domain_q = str(domain or "").strip().lower()
-        known_areas = {
-            str(ent.get("area") or "").strip().lower()
-            for ent in self._entities
-            if ent.get("area")
-        }
-        mentioned_areas = (
-            [a for a in known_areas if a and a in q_norm] if q_norm else []
-        )
+        mentioned_areas = _query_areas(q_norm) if q_norm else set()
         scored = []
         for ent in self._entities:
             if domain_q and ent["domain"] != domain_q:
                 continue
-            if area_q and str(ent.get("area") or "").lower() != area_q:
+            ent_area = _canonical_area(ent.get("area"))
+            if area_q and ent_area != area_q:
                 continue
             if q_norm:
                 if pinned and pinned == ent["entity_id"]:
                     scored.append((300, ent))
                     continue
-                ent_area = str(ent.get("area") or "").strip().lower()
                 if mentioned_areas and ent_area and ent_area not in mentioned_areas:
                     continue
                 score = self._score_entity(ent, raw_query)
@@ -424,17 +659,23 @@ class HomeTools:
         domain_q = str(domain or "").strip().lower()
         area_q = str(area or "").strip().lower()
         query_raw = str(query or "").strip()
-        if domain_q and domain_q not in LISTABLE_DOMAINS:
+        if domain_q and domain_q not in QUERY_LISTABLE_DOMAINS:
             return "ERROR: 不支持按 domain=%s 列设备，可用：%s" % (
                 domain_q,
-                "/".join(sorted(LISTABLE_DOMAINS)),
+                "/".join(sorted(QUERY_LISTABLE_DOMAINS)),
             )
-        if not domain_q and not area_q and not query_raw:
-            allowed_domains = set(CORE_LIST_DOMAINS)
-        elif domain_q:
+        if domain_q:
             allowed_domains = {domain_q}
-        else:
+        elif query_raw:
+            allowed_domains = (
+                set(QUERY_LISTABLE_DOMAINS)
+                if _query_allows_status(query_raw)
+                else set(LISTABLE_DOMAINS)
+            )
+        elif area_q:
             allowed_domains = set(LISTABLE_DOMAINS)
+        else:
+            allowed_domains = set(CORE_LIST_DOMAINS)
         scored = self._match_entities(
             query=query_raw or None,
             area=area_q or None,
@@ -454,7 +695,7 @@ class HomeTools:
         if not rows:
             return "没找到匹配设备；可换 area/domain/query 再试，或先用 list_devices() 看常用设备。"
         total = len(rows)
-        limit = 30
+        limit = 15 if query_raw else 30
         head = "共 %d 台匹配" % total
         if total > limit:
             head += "（只列前 %d 台，可用 area/domain/query 缩小范围）" % limit
@@ -496,9 +737,9 @@ class HomeTools:
                 scored = [
                     (score, ent)
                     for score, ent in scored
-                    if score >= top_score * 0.7
+                    if score >= top_score * 0.8
                 ]
-            targets = [ent for _, ent in scored[:8]]
+            targets = [ent for _, ent in scored[:10]]
             if not targets:
                 return "没找到匹配设备。可用 list_devices 看能控设备。"
             if name:
@@ -642,17 +883,37 @@ class HomeTools:
 
     async def set_climate(
         self,
-        entity_id,
+        entity_id=None,
         hvac_mode=None,
         fan_mode=None,
         swing_mode=None,
         temperature=None,
+        name=None,
+        area=None,
     ):
-        await self.reload_states()
+        await self.refresh()
         entity_id = str(entity_id or "").strip()
-        ent = self._by_id.get(entity_id)
-        if not ent:
-            return "ERROR: 没找到实体 %s，先用 list_devices(domain=climate) 查真实 entity_id。" % entity_id
+        if entity_id:
+            ent = self._by_id.get(entity_id)
+            if not ent:
+                return (
+                    "ERROR: 没找到实体 %s，可用 name/area 重新解析或先 list_devices。"
+                    % entity_id
+                )
+        else:
+            if not str(name or "").strip() and not str(area or "").strip():
+                return "ERROR: 需要 entity_id，或传 name/area 让我解析。"
+            status, payload = self._resolve_one(
+                name=name,
+                area=area,
+                domain="climate",
+            )
+            if status == "none":
+                return "ERROR: " + payload
+            if status == "ask":
+                return "ASK: " + payload
+            ent = payload
+            entity_id = ent["entity_id"]
         if ent["domain"] != "climate":
             return "ERROR: %s 是 %s 域不是 climate，不能用 set_climate。" % (
                 entity_id,
@@ -673,11 +934,29 @@ class HomeTools:
         swing_modes = [str(x) for x in (attrs.get("swing_modes") or [])]
         errors = []
         if hvac and hvac_modes and hvac not in hvac_modes:
-            errors.append("hvac_mode=%s 不合法，可选：%s" % (hvac, "/".join(hvac_modes)))
+            resolved = _resolve_mode(hvac, hvac_modes, HVAC_ALIASES)
+            if resolved:
+                hvac = resolved
+            else:
+                errors.append(
+                    "hvac_mode=%s 不合法，可选：%s" % (hvac, "/".join(hvac_modes))
+                )
         if fan and fan_modes and fan not in fan_modes:
-            errors.append("fan_mode=%s 不合法，可选：%s" % (fan, "/".join(fan_modes)))
+            resolved = _resolve_mode(fan, fan_modes, FAN_ALIASES)
+            if resolved:
+                fan = resolved
+            else:
+                errors.append(
+                    "fan_mode=%s 不合法，可选：%s" % (fan, "/".join(fan_modes))
+                )
         if swing and swing_modes and swing not in swing_modes:
-            errors.append("swing_mode=%s 不合法，可选：%s" % (swing, "/".join(swing_modes)))
+            resolved = _resolve_swing_mode(swing, swing_modes)
+            if resolved:
+                swing = resolved
+            else:
+                errors.append(
+                    "swing_mode=%s 不合法，可选：%s" % (swing, "/".join(swing_modes))
+                )
         if temp is not None:
             min_t = attrs.get("min_temp")
             max_t = attrs.get("max_temp")
@@ -693,6 +972,10 @@ class HomeTools:
         if not any([hvac, fan, swing, temp is not None]):
             return "ERROR: 至少传 hvac_mode、fan_mode、swing_mode、temperature 之一。"
 
+        if hvac == "off":
+            fan = None
+            swing = None
+            temp = None
         before_state = str(ent.get("state") or "").lower()
         before_on = before_state not in ("off", "unknown", "unavailable")
         prev_fan = attrs.get("fan_mode") if fan_modes else None
@@ -711,88 +994,62 @@ class HomeTools:
                 await self._call_service(
                     "climate", "set_hvac_mode", {"entity_id": entity_id, "hvac_mode": hvac}
                 )
-            if fan:
+                if hvac != "off":
+                    await self._wait_until(
+                        entity_id,
+                        lambda e: str(e.get("state") or "").lower() == hvac.lower(),
+                        timeout=1.2,
+                        interval=0.25,
+                    )
+            if target_fan:
                 await self._call_service(
-                    "climate", "set_fan_mode", {"entity_id": entity_id, "fan_mode": fan}
+                    "climate",
+                    "set_fan_mode",
+                    {"entity_id": entity_id, "fan_mode": target_fan},
                 )
-            if swing:
+            if target_swing:
                 await self._call_service(
-                    "climate", "set_swing_mode", {"entity_id": entity_id, "swing_mode": swing}
+                    "climate",
+                    "set_swing_mode",
+                    {"entity_id": entity_id, "swing_mode": target_swing},
                 )
-            if temp is not None:
+            if target_temp is not None:
                 await self._call_service(
-                    "climate", "set_temperature", {"entity_id": entity_id, "temperature": temp}
+                    "climate",
+                    "set_temperature",
+                    {"entity_id": entity_id, "temperature": target_temp},
                 )
             ent = await self._wait_until(
                 entity_id,
                 lambda e: not self._climate_mismatches(
                     e, target_hvac, target_fan, target_swing, target_temp
                 ),
-                timeout=1.8,
+                timeout=1.5,
             )
-            mismatches = self._climate_mismatches(
-                ent, target_hvac, target_fan, target_swing, target_temp
-            )
-            if mismatches:
-                retry_count = 0
-                if "hvac_mode" in mismatches and target_hvac:
-                    await self._call_service(
-                        "climate",
-                        "set_hvac_mode",
-                        {"entity_id": entity_id, "hvac_mode": target_hvac},
-                    )
-                    retry_count += 1
-                if "fan_mode" in mismatches and target_fan:
-                    await self._call_service(
-                        "climate",
-                        "set_fan_mode",
-                        {"entity_id": entity_id, "fan_mode": target_fan},
-                    )
-                    retry_count += 1
-                if "swing_mode" in mismatches and target_swing:
-                    await self._call_service(
-                        "climate",
-                        "set_swing_mode",
-                        {"entity_id": entity_id, "swing_mode": target_swing},
-                    )
-                    retry_count += 1
-                if "temperature" in mismatches and target_temp is not None:
-                    await self._call_service(
-                        "climate",
-                        "set_temperature",
-                        {"entity_id": entity_id, "temperature": target_temp},
-                    )
-                    retry_count += 1
-                if retry_count:
-                    ent = await self._wait_until(
-                        entity_id,
-                        lambda e: not self._climate_mismatches(
-                            e, target_hvac, target_fan, target_swing, target_temp
-                        ),
-                        timeout=1.6,
-                    )
-                    mismatches = self._climate_mismatches(
-                        ent, target_hvac, target_fan, target_swing, target_temp
-                    )
         except HaRestError as exc:
             return "ERROR: 执行失败：" + str(exc)
 
+        mismatches = self._climate_mismatches(
+            ent, target_hvac, target_fan, target_swing, target_temp
+        )
         if mismatches:
             return (
                 "WARN: 指令已发送但回读不符（%s 未达预期）；%s 实际：%s。"
                 "别当成已成功，照实告诉用户。"
                 % ("、".join(mismatches), ent["name"], _state_line(ent, include_caps=False))
             )
-        prefs = {}
-        if hvac:
-            prefs["hvac_mode"] = hvac
-        if fan:
-            prefs["fan_mode"] = fan
-        if swing:
-            prefs["swing_mode"] = swing
-        if temp is not None:
-            prefs["temperature"] = temp
-        if prefs:
+        final_attrs = ent.get("attributes") or {}
+        if str(ent.get("state") or "").lower() not in (
+            "off",
+            "unknown",
+            "unavailable",
+            "",
+        ):
+            prefs = {"hvac_mode": ent.get("state")}
+            for key in ("fan_mode", "swing_mode", "temperature"):
+                value = final_attrs.get(key)
+                if value is not None:
+                    prefs[key] = value
             self.memory.update_preference(entity_id, **prefs)
         return "OK: %s（%s）已生效并回读确认：%s" % (
             ent["name"],
@@ -801,7 +1058,7 @@ class HomeTools:
         )
 
     async def turn_on_off(self, on, entity_id=None, name=None, area=None, domain=None):
-        await self.reload_states()
+        await self.refresh()
         if not isinstance(on, bool):
             if str(on).strip().lower() in ("true", "1", "yes"):
                 on = True
@@ -851,11 +1108,17 @@ class HomeTools:
             % ("打开" if on else "关闭", actual, entity_id)
         )
 
-    async def control_device(self, action, entity_id, data=None):
+    async def control_device(
+        self,
+        action,
+        entity_id=None,
+        data=None,
+        user_text="",
+        name=None,
+        area=None,
+    ):
         action = str(action or "").strip()
         entity_id = str(entity_id or "").strip()
-        if not entity_id:
-            return "ERROR: 需要 entity_id，先用 list_devices 查。"
         if data is None:
             data = {}
         if not isinstance(data, dict):
@@ -866,10 +1129,32 @@ class HomeTools:
         domain, service = action.split(".", 1)
         if domain == "climate":
             return "ERROR: climate 设备请用 set_climate（支持回读和档位/摇头保护）。"
-        await self.reload_states()
-        ent = self._by_id.get(entity_id)
-        if not ent:
-            return "ERROR: 没找到实体 %s，先用 list_devices 确认 entity_id。" % entity_id
+        if domain == "lock" and not _explicit_lock_command(user_text):
+            return (
+                "ERROR: 门锁默认只能查询；用户没有明确说锁门/开门，不能操作门锁。"
+            )
+        await self.refresh()
+        if entity_id:
+            ent = self._by_id.get(entity_id)
+            if not ent:
+                return (
+                    "ERROR: 没找到实体 %s，可用 name/area 重新解析或先 list_devices。"
+                    % entity_id
+                )
+        else:
+            if not str(name or "").strip() and not str(area or "").strip():
+                return "ERROR: 需要 entity_id，或传 name/area 让我解析。"
+            status, payload = self._resolve_one(
+                name=name,
+                area=area,
+                domain=domain,
+            )
+            if status == "none":
+                return "ERROR: " + payload
+            if status == "ask":
+                return "ASK: " + payload
+            ent = payload
+            entity_id = ent["entity_id"]
         if ent["domain"] != domain:
             return "ERROR: %s 属于 %s 域，不能用 %s。" % (entity_id, ent["domain"], action)
         payload = dict(data)
@@ -893,6 +1178,13 @@ class HomeTools:
             json.dumps(ent2.get("attributes") or {}, sort_keys=True, default=str),
         ) if ent2 else None
         if ent2 is not None and after != before:
+            prefs = {
+                key: value
+                for key, value in payload.items()
+                if key != "entity_id" and value not in (None, "")
+            }
+            if prefs:
+                self.memory.update_preference(entity_id, **prefs)
             return "OK: 已执行 %s；%s 当前：%s" % (
                 action,
                 ent2["name"],
@@ -913,7 +1205,7 @@ class HomeTools:
             weekdays[now.weekday()],
         )
 
-    async def execute(self, name, arguments):
+    async def execute(self, name, arguments, user_text=""):
         args = arguments if isinstance(arguments, dict) else {}
         try:
             if name == "list_devices":
@@ -934,6 +1226,8 @@ class HomeTools:
                     fan_mode=args.get("fan_mode"),
                     swing_mode=args.get("swing_mode"),
                     temperature=args.get("temperature"),
+                    name=args.get("name"),
+                    area=args.get("area"),
                 )
             if name == "turn_on_off":
                 return await self.turn_on_off(
@@ -948,6 +1242,9 @@ class HomeTools:
                     action=args.get("action"),
                     entity_id=args.get("entity_id"),
                     data=args.get("data"),
+                    user_text=user_text,
+                    name=args.get("name"),
+                    area=args.get("area"),
                 )
             if name == "get_time":
                 return await self.get_time()
