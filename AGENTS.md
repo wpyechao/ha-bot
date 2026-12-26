@@ -61,7 +61,8 @@
 ## 上下文与 token 控制
 
 - 每个会话只保留最近 10 条消息（5 轮）纯文本历史，每条截断到 300 字；MCP 工具结果不进历史。
-- 每条消息最多 8 轮带工具的 LLM 工具循环、6 次工具调用，单次工具结果最多 8,000 字；轮次用尽但执行过工具时，再补一次不带工具的总结调用（禁止再调工具），保证动作成功也能回话。
+- 每条消息最多 8 轮带工具的 LLM 工具循环、8 次工具调用，单次工具结果最多 8,000 字；轮次用尽但执行过工具时，再补一次不带工具的总结调用（禁止再调工具），保证动作成功也能回话。
+- 2026-12-26 教训：`GetLiveContext(domain=fan)` 找不到“循环扇”（它实际是 `climate.xun_huan_shan`，hvac_modes=off/cool/heat、fan_modes=low/medium/high、swing_modes=off/vertical/horizontal/both）时，模型连刷 5 次 `search_actions` 把额度烧光，最后拿错 `fan.风扇` 还被拦截。关键坑：`GetLiveContext` 不返回 entity_id、也不列模式可选值；`call_action` 只认真实 entity_id（不能用中文名拼）。现在 prompt 明确：`call_action` 前必须先 `search__search(query=单设备名, type=entity)` 拿真实 id；`search_actions` 只查服务名、一轮最多 1 次；循环扇/空调模式/档位/摇头按标准值一轮并发 `climate.set_hvac_mode/set_fan_mode/set_swing_mode`。
 - 兜底文案（“脑子卡了一下…”“这一步有点绕…”）不写进历史，避免污染下一轮；历史只记正常对话。
 - 当前模型 `glm-5.3-flash`（OpenCode Go 兼容接口）；提示词已明确：查设备先用 `GetLiveContext` 带 area/domain 直接拿 entity_id，别用 `search__search` 搜组合词，控制多个动作同一轮发完。
 - 思考档位：`llm.py` 带工具调用时固定 `reasoning_effort=low`。`glm-5.3-flash` 支持 low/high/max，实测 low 每轮 ~1.1~1.3s、reasoning_tokens=0，不传或 none 没更快；别升 high/max，纯加延迟和额度消耗。
