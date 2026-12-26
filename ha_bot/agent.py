@@ -80,7 +80,10 @@ def _merge_arguments(name, previous, current):
     merged = dict(previous)
     merged.update(current)
     if name == "set_climate" and str(merged.get("hvac_mode") or "").lower() == "off":
-        return {"entity_id": merged.get("entity_id"), "hvac_mode": "off"}
+        cleared = dict(merged)
+        for key in ("fan_mode", "swing_mode", "temperature"):
+            cleared.pop(key, None)
+        return cleared
     if name == "control_device":
         old_data = previous.get("data")
         new_data = current.get("data")

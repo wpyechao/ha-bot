@@ -142,7 +142,7 @@ TOOL_SPECS = [
         "type": "function",
         "function": {
             "name": "set_climate",
-            "description": "设置空调/循环扇等 climate 设备：模式、档位、摇头、温度可一次传多个字段，只传要改的。entity_id 或 name/area 二选一；明确设备时直接传 name/area，不用先 list_devices。枚举值可传常用口语/英文，工具会按设备真实能力校验。会回读真实状态确认；切模式导致设备重置档位/摇头时，会先切模式再补设用户要的档位/摇头。",
+            "description": "设置空调/循环扇等 climate 设备：模式、档位、摇头、温度可一次传多个字段，只传要改的。注意：设备关着时只传 temperature/fan_mode/swing_mode 不会开机，要开机请传 hvac_mode（如 heat/cool）或同轮再调 turn_on_off(on=true)。entity_id 或 name/area 二选一；明确设备时直接传 name/area，不用先 list_devices。枚举值可传常用口语/英文，工具会按设备真实能力校验。会回读真实状态确认；切模式导致设备重置档位/摇头时，会先切模式再补设用户要的档位/摇头。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -1039,7 +1039,19 @@ class HomeTools:
                 % ("、".join(mismatches), ent["name"], _state_line(ent, include_caps=False))
             )
         final_attrs = ent.get("attributes") or {}
-        if str(ent.get("state") or "").lower() not in (
+        final_state = str(ent.get("state") or "").lower()
+        if str(hvac or "").lower() != "off" and final_state in (
+            "off",
+            "unknown",
+            "unavailable",
+            "",
+        ):
+            return (
+                "OK: %s（%s）参数已设置，但设备现在是关闭状态（本次没有开机）：%s。"
+                "要开机请再调 turn_on_off(on=true)，别当成已开机。"
+                % (ent["name"], entity_id, _state_line(ent, include_caps=False))
+            )
+        if final_state not in (
             "off",
             "unknown",
             "unavailable",
