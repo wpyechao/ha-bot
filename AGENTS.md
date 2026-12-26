@@ -5,7 +5,7 @@
 ## 运行链路
 
 ```text
-个人微信单聊 -> 微信 ClawBot iLink 长轮询 -> ECS /opt/dingtalk-ha-bot/bot.py
+个人微信单聊 -> 微信 ClawBot iLink 长轮询 -> ECS /opt/ha-bot/bot.py
   -> OpenCode OpenAI 兼容接口（SSE 流式 + tool calling）
   -> Home Assistant MCP SSE（/mcp_server/sse）
   -> 手机 HA
@@ -50,7 +50,7 @@
 
 ## 个人微信（ClawBot / iLink）
 
-- 扫码登录：`python bot.py --weixin-login`（ECS 上用 `/opt/dingtalk-ha-bot/venv/bin/python bot.py --weixin-login`），固定 `https://ilinkai.weixin.qq.com` 取码，`bot_type=3`；手机在微信 `我 → 设置 → 插件 → 微信ClawBot` 扫码，出现数字 PIN 时在终端输入。登录只依赖 `WEIXIN_STATE_DIR`，不进 `load_config()` 必填校验。
+- 扫码登录：`python bot.py --weixin-login`（ECS 上用 `/opt/ha-bot/venv/bin/python bot.py --weixin-login`），固定 `https://ilinkai.weixin.qq.com` 取码，`bot_type=3`；手机在微信 `我 → 设置 → 插件 → 微信ClawBot` 扫码，出现数字 PIN 时在终端输入。登录只依赖 `WEIXIN_STATE_DIR`，不进 `load_config()` 必填校验。
 - 协议版本固定 `channel_version=2.4.10`、`iLink-App-ClientVersion=132106`、`iLink-App-Id=bot`；POST 带 `AuthorizationType: ilink_bot_token`、`X-WECHAT-UIN`（随机 uint32 十进制再 base64）和鉴权后的 `Authorization: Bearer <token>`，`base_info` 只在鉴权 Bot 请求里带。
 - `getupdates` 长轮询（默认 35s），`get_updates_buf` 按账号持久化；`ret/errcode=-14` 视为 token 失效，暂停 1 小时再试；其他失败 2s 重试，连续 3 次退避 30s。游标只在非空时更新并原子写回账号文件。
 - 收消息只处理 `message_type=1` 且无 `group_id` 的直聊，按 `message_id`（或 item `msg_id`）去重 300 条；文本取 `item.type=1` 的 `text_item.text`，语音取 `voice_item.text` 转写；图片/视频/文件无文本时回“只认文字”。
@@ -84,10 +84,10 @@ python bot.py --check
 ## 部署与 Git
 
 - 本地仓库：`C:\Users\pingy\Desktop\proj\ha-bot`，分支 `main`，远端 `git@github.com:wpyechao/ha-bot.git`。
-- ECS：`ssh fund-ecs`，root，Ubuntu 22.04；部署目录 `/opt/dingtalk-ha-bot`（目录名沿用历史命名）。
-- ECS 运行文件：`bot.py`、`ha_bot/`、`.env`（`chmod 600`）、`venv/`、`state/weixin/`（目录 `chmod 700`，账号 JSON `chmod 600`）；服务名 `ha-bot.service`，入口为 venv 里的 Python 跑 `/opt/dingtalk-ha-bot/bot.py`，`Restart=always` 且开机自启。
+- ECS：`ssh fund-ecs`，root，Ubuntu 22.04；部署目录 `/opt/ha-bot`。
+- ECS 运行文件：`bot.py`、`ha_bot/`、`.env`（`chmod 600`）、`venv/`、`state/weixin/`（目录 `chmod 700`，账号 JSON `chmod 600`）；服务名 `ha-bot.service`，入口为 venv 里的 Python 跑 `/opt/ha-bot/bot.py`，`Restart=always` 且开机自启。
 - 更新流程：本地改 -> 只同步 `bot.py`、`ha_bot/`、`requirements.txt` 到 ECS，保留 `.env`、`venv/` 与 `state/` -> 必要时 `./venv/bin/pip install -r requirements.txt` -> `./venv/bin/python -m compileall -q ha_bot bot.py`，需要时 `./venv/bin/python bot.py --check` -> `systemctl restart ha-bot` -> 查 `is-active` 和 journal 中 `weixin worker started`。
-- 个人微信扫码绑定命令：`cd /opt/dingtalk-ha-bot && sudo ./venv/bin/python bot.py --weixin-login`；服务运行时绑定成功后 10 秒内自动拉起新账号，无需重启。
+- 个人微信扫码绑定命令：`cd /opt/ha-bot && sudo ./venv/bin/python bot.py --weixin-login`；服务运行时绑定成功后 10 秒内自动拉起新账号，无需重启。
 - ECS 只部署运行文件；临时测试放 `/tmp`，别污染仓库。
 - 用户说“提交”指 commit + push，commit 信息用中文，只带相关文件。
 
@@ -95,8 +95,9 @@ python bot.py --check
 
 - 项目已只保留个人微信（ClawBot / iLink）通道；企业微信、钉钉的代码、依赖、配置项和旧服务均已移除。
 - 个人微信已绑定用户本人并实机跑通：微信发“客厅空调开没开？” -> MCP 查询 -> 6.45 秒回复。
-- 账号文件在 ECS `/opt/dingtalk-ha-bot/state/weixin/`；家人后续各自扫码绑定，服务自动发现新账号。
+- 账号文件在 ECS `/opt/ha-bot/state/weixin/`；家人后续各自扫码绑定，服务自动发现新账号。
 - 本地和 ECS 的 `.env` 已去掉 `WECOM_*` / `DINGTALK_*` / `ALLOWED_STAFF_IDS` 等失效配置，只保留 HA / LLM / 可选 `WEIXIN_STATE_DIR`。
+- 旧 `/opt/dingtalk-ha-bot` 已迁到 `/opt/ha-bot`，`.env.bak.*`、venv 里残留的 `dingtalk-stream`、旧 pycache 已清；ECS 上不再有钉钉/企微文件或服务。
 
 ## 相关系统边界
 

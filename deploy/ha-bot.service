@@ -5,8 +5,8 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=/opt/dingtalk-ha-bot
-ExecStart=/opt/dingtalk-ha-bot/venv/bin/python /opt/dingtalk-ha-bot/bot.py
+WorkingDirectory=/opt/ha-bot
+ExecStart=/opt/ha-bot/venv/bin/python /opt/ha-bot/bot.py
 Restart=always
 RestartSec=5
 Environment=PYTHONUNBUFFERED=1

@@ -99,14 +99,14 @@ python bot.py
 ECS 上只需要 `bot.py`、`ha_bot/` 目录、`.env`、`requirements.txt`、虚拟环境 `venv/` 和状态目录 `state/weixin/`：
 
 ```bash
-sudo mkdir -p /opt/dingtalk-ha-bot
-sudo cp -r bot.py ha_bot requirements.txt .env /opt/dingtalk-ha-bot/
-cd /opt/dingtalk-ha-bot
+sudo mkdir -p /opt/ha-bot
+sudo cp -r bot.py ha_bot requirements.txt .env /opt/ha-bot/
+cd /opt/ha-bot
 sudo python3 -m venv venv
 sudo ./venv/bin/pip install -r requirements.txt
 sudo chmod 600 .env
-sudo mkdir -p /opt/dingtalk-ha-bot/state/weixin
-sudo chmod 700 /opt/dingtalk-ha-bot/state/weixin
+sudo mkdir -p /opt/ha-bot/state/weixin
+sudo chmod 700 /opt/ha-bot/state/weixin
 sudo cp deploy/ha-bot.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now ha-bot
@@ -115,7 +115,7 @@ sudo systemctl enable --now ha-bot
 绑定个人微信（服务已经运行也可以直接执行，10 秒内自动生效）：
 
 ```bash
-cd /opt/dingtalk-ha-bot
+cd /opt/ha-bot
 sudo ./venv/bin/python bot.py --weixin-login
 ```
 
@@ -126,7 +126,7 @@ sudo systemctl status ha-bot
 sudo journalctl -u ha-bot -f
 ```
 
-更新代码时，在本地维护并提交仓库，把新的 `bot.py`、`ha_bot/` 和 `requirements.txt` 同步到 ECS 的 `/opt/dingtalk-ha-bot/`，必要时重装依赖，然后执行 `sudo systemctl restart ha-bot`。部署目录沿用 `/opt/dingtalk-ha-bot/`，不需要迁移 `.env`、`venv/` 和 `state/weixin/`；同步代码时不要删除或覆盖 `state/`。
+更新代码时，在本地维护并提交仓库，把新的 `bot.py`、`ha_bot/` 和 `requirements.txt` 同步到 ECS 的 `/opt/ha-bot/`，必要时重装依赖，然后执行 `sudo systemctl restart ha-bot`。部署目录为 `/opt/ha-bot/`，`.env`、`venv/` 和 `state/weixin/` 留在原地即可；同步代码时不要删除或覆盖 `state/`。
 
 ## 使用示例
 
