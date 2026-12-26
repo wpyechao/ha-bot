@@ -1,5 +1,5 @@
 [Unit]
-Description=WeCom Home Assistant MCP Bot
+Description=Home Assistant Weixin Bot
 After=network-online.target
 Wants=network-online.target
 

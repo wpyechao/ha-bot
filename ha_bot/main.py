@@ -3,10 +3,10 @@ import logging
 import sys
 
 from .agent import HomeAssistantAgent
-from .config import Config, load_config
+from .config import Config, load_config, load_env, resolve_weixin_state_dir
 from .llm import LLMClient
 from .mcp_client import HomeAssistantMCP
-from .wecom import WeComHomeAssistantBot
+from .weixin import login_with_qr, run_weixin_workers
 
 LOG = logging.getLogger("ha-bot")
 
@@ -17,6 +17,20 @@ def build_agent(config: Config) -> HomeAssistantAgent:
     return HomeAssistantAgent(mcp, llm)
 
 
+async def run_services(config: Config, agent: HomeAssistantAgent) -> None:
+    stop_event = asyncio.Event()
+    task = asyncio.create_task(
+        run_weixin_workers(config.weixin_state_dir, agent, stop_event),
+        name="weixin-manager",
+    )
+    try:
+        await task
+    finally:
+        stop_event.set()
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
 def main() -> None:
     logging.basicConfig(
         level=logging.INFO,
@@ -24,14 +38,22 @@ def main() -> None:
     )
     logging.getLogger("httpx2").setLevel(logging.WARNING)
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    args = set(sys.argv[1:])
+    if "--weixin-login" in args:
+        load_env()
+        account = login_with_qr(resolve_weixin_state_dir())
+        raise SystemExit(0 if account is not None else 1)
     config = load_config()
     agent = build_agent(config)
-    if "--check" in sys.argv[1:]:
+    if "--check" in args:
         asyncio.run(agent.self_check())
         return
-    bot = WeComHomeAssistantBot(config, agent)
     LOG.info(
-        "starting WeCom MCP bot mcp=%s access=enterprise_visibility",
+        "starting HA bot mcp=%s weixin_state=%s",
         config.mcp_url,
+        config.weixin_state_dir,
     )
-    bot.run_forever()
+    try:
+        asyncio.run(run_services(config, agent))
+    except KeyboardInterrupt:
+        pass

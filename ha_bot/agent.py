@@ -15,7 +15,7 @@ from .policy import (
     validate_tool_call,
 )
 
-HISTORY_MAX_MESSAGES = 6
+HISTORY_MAX_MESSAGES = 10
 HISTORY_ITEM_MAX_CHARS = 300
 MAX_TOOL_ROUNDS = 5
 MAX_TOOL_CALLS = 6

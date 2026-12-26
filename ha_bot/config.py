@@ -4,9 +4,8 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 ENV_PATH = BASE_DIR / ".env"
+DEFAULT_WEIXIN_STATE_DIR = BASE_DIR / "state" / "weixin"
 REQUIRED_KEYS = (
-    "WECOM_BOT_ID",
-    "WECOM_BOT_SECRET",
     "HA_URL",
     "HA_TOKEN",
     "LLM_BASE_URL",
@@ -17,13 +16,12 @@ REQUIRED_KEYS = (
 
 @dataclass(frozen=True)
 class Config:
-    wecom_bot_id: str
-    wecom_bot_secret: str
     ha_url: str
     ha_token: str
     llm_base_url: str
     llm_api_key: str
     llm_model: str
+    weixin_state_dir: str
 
     @property
     def mcp_url(self) -> str:
@@ -45,6 +43,14 @@ def load_env(path: Path | None = None) -> None:
             value = value[1:-1]
         os.environ.setdefault(key, value)
 
+
+def resolve_weixin_state_dir() -> Path:
+    raw = os.environ.get("WEIXIN_STATE_DIR", "").strip()
+    if raw:
+        return Path(raw).expanduser()
+    return DEFAULT_WEIXIN_STATE_DIR
+
+
 def load_config(env_path: Path | None = None) -> Config:
     load_env(env_path)
     values = {key: os.environ.get(key, "").strip() for key in REQUIRED_KEYS}
@@ -52,11 +58,10 @@ def load_config(env_path: Path | None = None) -> Config:
     if missing:
         raise SystemExit("missing config: " + ", ".join(missing))
     return Config(
-        wecom_bot_id=values["WECOM_BOT_ID"],
-        wecom_bot_secret=values["WECOM_BOT_SECRET"],
         ha_url=values["HA_URL"],
         ha_token=values["HA_TOKEN"],
         llm_base_url=values["LLM_BASE_URL"],
         llm_api_key=values["LLM_API_KEY"],
         llm_model=values["LLM_MODEL"],
+        weixin_state_dir=str(resolve_weixin_state_dir()),
     )
