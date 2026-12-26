@@ -23,10 +23,6 @@ class Config:
     llm_model: str
     weixin_state_dir: str
 
-    @property
-    def mcp_url(self) -> str:
-        return self.ha_url.rstrip("/") + "/mcp_server/sse"
-
 
 def load_env(path: Path | None = None) -> None:
     env_path = path or ENV_PATH

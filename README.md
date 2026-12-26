@@ -2,13 +2,13 @@
 
 用个人微信（微信 ClawBot / iLink 协议）单聊控制 Home Assistant 的智能家居机器人。
 
-个人微信消息通过腾讯官方 **微信 ClawBot（openclaw-weixin）iLink 长轮询协议** 进入运行在 ECS 上的 `bot.py`，机器人调用 OpenAI 兼容的大模型做 tool calling，再通过 Home Assistant 的 **MCP Server（SSE）** 查询和控制设备。不需要 OpenClaw、Node、公网回调、备案域名或额外开放端口。
+个人微信消息通过腾讯官方 **微信 ClawBot（openclaw-weixin）iLink 长轮询协议** 进入运行在 ECS 上的 `bot.py`，机器人调用 OpenAI 兼容的大模型做 tool calling，再通过 Home Assistant 的 REST API 查询和控制设备。不需要 OpenClaw、Node、公网回调、备案域名或额外开放端口。
 
 ```text
 个人微信单聊 -> 微信 ClawBot（iLink 长轮询） -> ECS 上的 bot.py
                                                ├─ 输入状态 + 最终文本回复
                                                ├─ LLM tool calling（SSE 流式）
-                                               └─ MCP SSE /mcp_server/sse -> Home Assistant
+                                               └─ 6 个薄工具 -> HA REST API -> Home Assistant
 ```
 
 ## 特性
@@ -18,12 +18,14 @@
 - 一个个人微信只能绑定一个 ClawBot；家人各自用自己的微信扫码绑定独立账号，不共用
 - 多账号状态与长轮询游标持久化，重启后继续收消息；服务每 10 秒扫描状态目录，新账号自动拉起
 - 输入状态通过 `getconfig` + `sendtyping` 维持，处理完发送最终文本（iLink 无原生流式）
-- 通过 HA MCP 工具控制设备，不在代码里硬编码实体清单
-- 只放行 23 个查询/控制类 MCP 工具，配置、重启、自动化编辑、日志等管理工具在客户端强制拦截
-- `homeassistant__call_action` 只允许家电控制域和服务，并拒绝模板参数
-- 每个会话只保留最近 10 条消息（5 轮）纯文本上下文，支持连续对话且不会无限膨胀
+- 通过 HA REST API 实时拉设备字典，不硬编码实体清单；模型只看到 6 个薄工具
+- 设备字典带真实 entity_id、区域、状态和合法模式/档位/摇头/温度范围；默认过滤灯带分段和指示灯噪声
+- 空调/循环扇切模式时自动保留或还原档位和摇头；动作后回读 HA 状态，不改成功就诚实报 `WARN`
+- 配置、重启、自动化编辑、日志、shell 等管理能力不开放；`control_device` 只允许白名单家电服务并拒绝模板参数
+- 每个会话最近 10 条消息持久化到 `state/memory.json`（5 轮），超出后滚动摘要；同时保存设备别名和空调偏好
+- 防绕圈：相同工具+参数只执行一次，同一工具连续报错 2 次后本轮禁用
 - 口语化、非客服腔的简短回复
-- 内置 `--check` 自检：检查 MCP 工具、只读查询和 LLM 流式 tool calling
+- 内置 `--check` 自检：检查 HA REST、设备字典、只读查询和 LLM 流式 tool calling
 
 ## 模块结构
 
@@ -31,10 +33,12 @@
 bot.py                    薄入口，兼容 systemd 和 python bot.py --check
 ha_bot/
   config.py               读取 .env 和配置校验
-  policy.py               MCP 工具白名单、action 安全校验、提示词和工具描述
-  mcp_client.py           Home Assistant MCP SSE 会话、工具列表和调用结果转换
+  policy.py               控家服务白名单、action 安全校验和提示词
+  ha_rest.py              HA REST states/区域映射/服务调用
+  tools.py                6 个模型工具、口语名匹配、别名、回读与空调保护
+  memory.py               持久化会话、摘要、设备别名和偏好
   llm.py                  OpenAI 兼容接口，流式解析回答与 tool_calls 增量
-  agent.py                会话上下文、工具循环、工具状态文案和 --check 自检逻辑
+  agent.py                会话上下文、工具循环防绕圈、工具状态文案和 --check 自检
   weixin.py               个人微信 iLink 客户端、扫码绑定、多账号轮询和回复
   main.py                 初始化日志、组装依赖并运行个人微信通道
 ```
@@ -49,7 +53,7 @@ ha_bot/
 
 ## 使用前准备
 
-1. 在 Home Assistant 中启用 **Model Context Protocol Server** 集成，确认 `http://<HA 地址>:8123/mcp_server/sse` 可达。
+1. 确认 Home Assistant 的 REST API 可从机器人访问（`HA_URL` 指向 HA 地址，通常为 `http://127.0.0.1:8123`），不需要启用 MCP Server 集成。
 2. 在 HA 中创建长期访问令牌。
 3. 准备一个支持流式输出和 tool calling 的 OpenAI 兼容 Chat Completions 接口。
 4. 准备一个已开通微信 ClawBot 入口的个人微信；部署后执行 `python bot.py --weixin-login` 扫码绑定。
@@ -58,9 +62,12 @@ ha_bot/
 
 ## 上下文与 token 控制
 
-- 每个会话只保留最近 10 条用户消息和回复（5 轮），每条截断到 300 字；MCP 工具结果不写入历史
+- 每个会话只保留最近 10 条用户消息和回复（5 轮），每条截断到 300 字；工具结果不写入历史
+- 超出后滚动压成最多 600 字摘要附加到 system prompt；会话历史和摘要持久化到 `state/memory.json`
+- 持久记忆还包含设备口语别名和最近一次成功的空调偏好（模式/档位/摇头/温度）
 - 每条消息最多 8 轮带工具的 LLM 工具循环、8 次工具调用，单次工具结果最多 8,000 字符；轮次用尽但执行过工具会再补一次不带工具的总结调用，兜底文案不写进历史
-- 每条消息重新建立 MCP 会话，不会长期缓存实体列表或工具返回内容
+- 同一工具+相同参数只执行一次；同一工具连续报错 2 次后本轮禁用，防止模型原地绕圈
+- 每条消息重新拉取 HA 实时快照，不长期缓存设备状态
 - 流式输出只展示最终回答的 `content` 增量，不保存也不展示模型的 reasoning
 - `journalctl` 日志中的 `usage={'prompt': ..., 'completion': ...}` 可以直接看每次 LLM 请求的 token 用量
 
@@ -90,13 +97,13 @@ python bot.py --check
 python bot.py
 ```
 
-`--check` 会打开 MCP 连接、列出可用工具、读取一次空调状态，并执行一次只读的 LLM 工具调用，不会控制设备。
+`--check` 会连接 HA REST、列出设备字典、读取气候设备状态，并执行一次只读的 LLM 工具调用；控制类工具在只读模式被拦截，不会控制设备。
 
 `--weixin-login` 只做个人微信扫码绑定，直接读取 `WEIXIN_STATE_DIR`（或默认 `state/weixin`），不要求完整 HA / LLM 配置；成功后保存账号并退出。
 
 ## 部署到 ECS
 
-ECS 上只需要 `bot.py`、`ha_bot/` 目录、`.env`、`requirements.txt`、虚拟环境 `venv/` 和状态目录 `state/weixin/`：
+ECS 上只需要 `bot.py`、`ha_bot/` 目录、`.env`、`requirements.txt`、虚拟环境 `venv/` 和状态目录 `state/`（含 `state/weixin/` 与自动生成的 `state/memory.json`）：
 
 ```bash
 sudo mkdir -p /opt/ha-bot
@@ -126,7 +133,7 @@ sudo systemctl status ha-bot
 sudo journalctl -u ha-bot -f
 ```
 
-更新代码时，在本地维护并提交仓库，把新的 `bot.py`、`ha_bot/` 和 `requirements.txt` 同步到 ECS 的 `/opt/ha-bot/`，必要时重装依赖，然后执行 `sudo systemctl restart ha-bot`。部署目录为 `/opt/ha-bot/`，`.env`、`venv/` 和 `state/weixin/` 留在原地即可；同步代码时不要删除或覆盖 `state/`。
+更新代码时，在本地维护并提交仓库，把新的 `bot.py`、`ha_bot/` 和 `requirements.txt` 同步到 ECS 的 `/opt/ha-bot/`，必要时重装依赖，然后执行 `sudo systemctl restart ha-bot`。部署目录为 `/opt/ha-bot/`，`.env`、`venv/` 和 `state/` 留在原地即可；同步代码时不要删除或覆盖 `state/`。
 
 ## 使用示例
 
@@ -155,6 +162,7 @@ sudo journalctl -u ha-bot -f
 
 - 不要把 `.env`、HA 令牌、大模型 API Key 或个人微信账号状态文件提交到仓库或发到公开场合。
 - 个人微信按扫码绑定者做 owner 校验：只有绑定该 ClawBot 的本人私聊能控家，群消息和其他发送者会被忽略；不要把账号状态文件或扫码内容发给别人。
-- 机器人只把控家白名单工具交给大模型，`homeassistant__call_action` 也会二次校验域、服务和参数。
-- `homeassistant__call_action` 的目标 `entity_id` 会先在 HA 校验存在性，模型自拼的假 id 直接拒绝，不会假装成功。
+- 机器人只把 6 个控家薄工具交给大模型；配置、重启、自动化编辑、文件、shell 等管理能力不开放。
+- `control_device` 会二次校验域、服务和参数，拒绝模板参数；`climate` 只能走带回读和档位/摇头保护的 `set_climate`。
+- 所有 `entity_id` 都来自 HA 实时快照，模型自拼的假 id 直接拒绝；动作后回读不达标会返回 `WARN`，不会假装成功。
 - 如果凭据曾经外泄，请重置 HA 长期访问令牌、更新大模型 API Key，并删除状态目录里的旧账号文件后重新扫码绑定。
