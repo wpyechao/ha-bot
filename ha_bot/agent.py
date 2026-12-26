@@ -17,9 +17,10 @@ from .policy import (
 
 HISTORY_MAX_MESSAGES = 10
 HISTORY_ITEM_MAX_CHARS = 300
-MAX_TOOL_ROUNDS = 5
+MAX_TOOL_ROUNDS = 8
 MAX_TOOL_CALLS = 6
 TOOL_RESULT_MAX_CHARS = 8000
+TOOL_LOOP_FALLBACK_TEXT = "这一步有点绕，我先停下来了，你把要求说直白点。"
 
 TOOL_STATUS_TEXTS = {
     "homeassistant__GetLiveContext": "正在查设备状态…",
@@ -154,7 +155,10 @@ class HomeAssistantAgent:
                 ui=ui,
             )
         final_reply = str(final_reply or "").strip() or "刚才脑子空白了，再说一遍？"
-        self._remember(conversation_id, text, final_reply)
+        if not final_reply.startswith("脑子卡了一下：") and (
+            final_reply != TOOL_LOOP_FALLBACK_TEXT
+        ):
+            self._remember(conversation_id, text, final_reply)
         return final_reply
 
     async def run_tool_loop(
@@ -169,6 +173,7 @@ class HomeAssistantAgent:
     ):
         ui = ui or NullReplyUI()
         total_calls = 0
+        executed_any_round = False
         for round_index in range(max_rounds):
             def on_content_delta(cumulative_text):
                 ui.stream_text(cumulative_text)
@@ -273,7 +278,32 @@ class HomeAssistantAgent:
                 )
             if executed_any:
                 ui.set_status("正在整理结果…")
-        return "这一步有点绕，我先停下来了，你把要求说直白点。"
+                executed_any_round = True
+        if executed_any_round:
+            ui.set_status("正在整理结果…")
+            try:
+                response = await asyncio.to_thread(
+                    self.llm.stream_chat,
+                    conversation_id,
+                    messages,
+                    None,
+                    on_content_delta=lambda cumulative_text: ui.stream_text(
+                        cumulative_text
+                    ),
+                )
+            except Exception as exc:
+                self.logger.exception("llm final summary failed")
+                return "脑子卡了一下：" + str(exc)[:200]
+            self.logger.info(
+                "llm final summary elapsed=%.2fs finish=%s usage=%s",
+                response.elapsed,
+                response.finish_reason,
+                response.usage,
+            )
+            summary = str(response.content or "").strip()
+            if summary:
+                return summary
+        return TOOL_LOOP_FALLBACK_TEXT
 
     async def self_check(self):
         print("opening MCP:", self.mcp.url)
