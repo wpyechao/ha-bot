@@ -1,5 +1,5 @@
 [Unit]
-Description=DingTalk Home Assistant MCP Bot
+Description=WeCom Home Assistant MCP Bot
 After=network-online.target
 Wants=network-online.target
 

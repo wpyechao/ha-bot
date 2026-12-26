@@ -2,13 +2,11 @@ import asyncio
 import logging
 import sys
 
-import dingtalk_stream
-
 from .agent import HomeAssistantAgent
 from .config import Config, load_config
-from .dingtalk import HomeAssistantBot
 from .llm import LLMClient
 from .mcp_client import HomeAssistantMCP
+from .wecom import WeComHomeAssistantBot
 
 LOG = logging.getLogger("ha-bot")
 
@@ -31,17 +29,9 @@ def main() -> None:
     if "--check" in sys.argv[1:]:
         asyncio.run(agent.self_check())
         return
-    bot = HomeAssistantBot(config, agent)
-    credential = dingtalk_stream.Credential(
-        config.dingtalk_client_id,
-        config.dingtalk_client_secret,
-    )
-    client = dingtalk_stream.DingTalkStreamClient(credential)
-    client.register_callback_handler(dingtalk_stream.ChatbotMessage.TOPIC, bot)
+    bot = WeComHomeAssistantBot(config, agent)
     LOG.info(
-        "starting DingTalk MCP bot whitelist=%s mcp=%s ai_card=%s",
-        sorted(config.allowed_staff_ids),
+        "starting WeCom MCP bot mcp=%s access=enterprise_visibility",
         config.mcp_url,
-        config.ai_card_enabled,
     )
-    client.start_forever()
+    bot.run_forever()

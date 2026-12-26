@@ -117,7 +117,7 @@ class LLMClient:
         with self.sessions_lock:
             if conversation_key not in self.sessions:
                 self.sessions[conversation_key] = str(
-                    uuid.uuid5(uuid.NAMESPACE_URL, "dingtalk-ha-bot:" + str(conversation_key))
+                    uuid.uuid5(uuid.NAMESPACE_URL, "ha-bot:" + str(conversation_key))
                 )
             return self.sessions[conversation_key]
 
@@ -133,7 +133,7 @@ class LLMClient:
         headers = {
             "Authorization": "Bearer " + self.api_key,
             "Content-Type": "application/json",
-            "User-Agent": "dingtalk-ha-bot/1.0",
+            "User-Agent": "ha-bot/1.0",
             "x-opencode-session": self.session_id(conversation_key),
         }
         payload = {

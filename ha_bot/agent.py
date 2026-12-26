@@ -5,7 +5,6 @@ import threading
 import uuid
 from collections import deque
 
-from .cards import NullReplyUI
 from .llm import LLMClient
 from .mcp_client import HomeAssistantMCP
 from .policy import (
@@ -88,6 +87,17 @@ def tool_status_text(name, arguments):
             TOOL_STATUS_TEXTS["homeassistant__call_action"],
         )
     return TOOL_STATUS_TEXTS.get(name, "正在操作设备…")
+
+
+class NullReplyUI:
+    def set_status(self, text):
+        return None
+
+    def stream_text(self, text):
+        return None
+
+    def finish(self, text):
+        return False
 
 
 class HomeAssistantAgent:
