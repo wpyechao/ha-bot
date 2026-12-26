@@ -156,4 +156,5 @@ sudo journalctl -u ha-bot -f
 - 不要把 `.env`、HA 令牌、大模型 API Key 或个人微信账号状态文件提交到仓库或发到公开场合。
 - 个人微信按扫码绑定者做 owner 校验：只有绑定该 ClawBot 的本人私聊能控家，群消息和其他发送者会被忽略；不要把账号状态文件或扫码内容发给别人。
 - 机器人只把控家白名单工具交给大模型，`homeassistant__call_action` 也会二次校验域、服务和参数。
+- `homeassistant__call_action` 的目标 `entity_id` 会先在 HA 校验存在性，模型自拼的假 id 直接拒绝，不会假装成功。
 - 如果凭据曾经外泄，请重置 HA 长期访问令牌、更新大模型 API Key，并删除状态目录里的旧账号文件后重新扫码绑定。
